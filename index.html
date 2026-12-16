@@ -55,6 +55,7 @@ rt{font-size:.48em;color:var(--mute);font-weight:400}
 .l .ja{font:500 20px/1.9 var(--jp)}
 .l .ro{font:14px/1.4 Inter,sans-serif;color:var(--red)}
 .l .zh{font:15px/1.5 var(--tc);color:var(--mute)}
+.zh:empty{display:none}
 .l.gap .ja{color:var(--mute);font-size:14px}
 body.no-furi rt{visibility:hidden}
 body:not([data-lang=ja]) #t-furi{display:none}
@@ -110,7 +111,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
 </main>
 <div class="toast" id="toast"></div>
 <script src="kuromoji.js"></script>
-<script src="jp.js"></script>
+<script src="jp.js?v=4"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
@@ -177,10 +178,20 @@ async function loadVideo(input){
   if(!cands.length){$('#list').replaceChildren(div('empty',`找不到「${guess||title||id}」的同步歌詞。\n用上面的搜尋框輸入「歌名 歌手」試試。`));return}
   const saved=store.get('lyr:'+vid,null);
   let pick=cands.find(c=>c.id===saved);
-  if(!pick){const vd=player&&player.getDuration?player.getDuration():0;pick=(vd&&cands.find(c=>Math.abs(c.duration-vd)<25))||cands[0]}
+  autoPick=!pick; candList=cands; durChecked=false;
+  if(!pick){
+    const vd=await videoDuration(3000);
+    pick=vd?closest(cands,vd):commonest(cands);
+    durChecked=!!vd;
+  }
   $('#cand').value=pick.id; loadLyrics(pick.id);
 }
 
+let autoPick=false, candList=[], durChecked=false, chosen=null;
+const closest=(cs,vd)=>cs.reduce((a,c)=>Math.abs(c.duration-vd)<Math.abs(a.duration-vd)?c:a,cs[0]);
+// 不知道影片長度時，選最多版本共用的長度（通常是正式版）
+function commonest(cs){const n={};cs.forEach(c=>{const k=Math.round(c.duration||0);if(k>30)n[k]=(n[k]||0)+1});const best=+Object.keys(n).sort((a,b)=>n[b]-n[a])[0];return cs.find(c=>Math.round(c.duration)===best)||cs[0]}
+function videoDuration(ms){return new Promise(res=>{const t0=Date.now();const t=setInterval(()=>{const v=ready&&player.getDuration?player.getDuration():0;if(v||Date.now()-t0>ms){clearInterval(t);res(v||0)}},150)})}
 function fillCands(cs){
   const s=$('#cand'); s.replaceChildren();
   for(const c of cs){const o=document.createElement('option');o.value=c.id;o.textContent=`${c.track} — ${c.artist}${c.album?'（'+c.album+'）':''} · ${fmt(c.duration||0)}`;s.append(o)}
@@ -188,21 +199,19 @@ function fillCands(cs){
 }
 
 async function loadLyrics(id){
-  const forVid=vid;
+  const forVid=vid, token=Symbol(); loadLyrics.cur=token; chosen=+id;
   $('#list').replaceChildren(div('empty','下載歌詞…'));
   try{
-    const d=await (await fetch('https://lrclib.net/api/get/'+id)).json();
+    const r=await fetch('https://lrclib.net/api/get/'+id); const d=await r.json();
     const raw=JP.parseLrc(d.syncedLyrics);
-    if(!raw.length)throw new Error('這個版本沒有時間軸歌詞');
+    if(!raw.length)throw new Error('這個版本沒有時間軸歌詞，換下拉選單裡的其他版本');
     const texts=raw.map(l=>l.ja), lang=JP.songLang(texts.filter(Boolean));
     const needJa=texts.some(t=>JP.langOf(t)==='ja');
-    $('#list').replaceChildren(div('empty',needJa?'載入日文字典、翻譯中…（第一次約需 10–30 秒）':'翻譯中…'));
     const tk='tr:'+id, tr=store.get(tk,{});
-    const missing=texts.filter(t=>t&&!tr[t]);
-    const [tok,newTr]=await Promise.all([needJa?tokenizer():null,missing.length?JP.translate(missing,lang):{}]);
-    for(const k in newTr)if(newTr[k])tr[k]=newTr[k];
-    store.set(tk,tr);
-    if(vid!==forVid)return;
+    // 1) 先顯示原文＋拼音（日文要等字典）
+    if(needJa)$('#list').replaceChildren(div('empty','載入日文字典…（第一次約需 10–30 秒，之後會很快）'));
+    const tok=needJa?await tokenizer():null;
+    if(loadLyrics.cur!==token)return;
     const prep=t=>{const g=JP.langOf(t);
       if(g==='ja')return JP.analyze(tok,t);
       if(g==='ko')return {ruby:[[t,null]],romaji:JP.koRomanize(t)};
@@ -211,8 +220,20 @@ async function loadLyrics(id){
     document.body.dataset.lang=lang;
     cur=-1; if(vid) store.set('lyr:'+vid,id);
     renderList();
-    if(lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文，重新整理可再試一次');
-  }catch(e){$('#list').replaceChildren(div('empty','歌詞載入失敗：'+(e.message||e)))}
+    // 2) 中文翻好一段補一段
+    const missing=texts.filter(t=>t&&!tr[t]);
+    if(!missing.length)return;
+    toast('翻譯中文…');
+    const fill=m=>{if(loadLyrics.cur!==token)return;for(const k in m)if(m[k])tr[k]=m[k];lines.forEach(l=>{if(l.ja&&tr[l.ja])l.zh=tr[l.ja]});updateZh()};
+    await JP.translate(missing,lang,fill);
+    store.set(tk,tr);
+    if(loadLyrics.cur===token&&lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文（翻譯服務忙碌），晚點重新整理會再補');
+  }catch(e){if(loadLyrics.cur===token)$('#list').replaceChildren(div('empty','歌詞載入失敗：'+(e.message||e)))}
+}
+
+function updateZh(){
+  document.querySelectorAll('.l').forEach(row=>{const l=lines[+row.dataset.i];const z=row.querySelector('.zh');if(z&&l)z.textContent=l.zh&&l.zh!==l.ja?l.zh:''});
+  const i=cur;cur=-3;if(i>=0)setCur(i);
 }
 
 function renderList(){
@@ -220,7 +241,7 @@ function renderList(){
   lines.forEach((l,i)=>{
     const row=document.createElement('div'); row.className='l'+(l.ja?'':' gap'); row.dataset.i=i; row.tabIndex=0;
     const body=document.createElement('div');
-    if(l.ja){body.append(rubyEl(l.ruby));if(l.romaji)body.append(div('ro',l.romaji));if(l.zh&&l.zh!==l.ja)body.append(div('zh',l.zh))}
+    if(l.ja){body.append(rubyEl(l.ruby));if(l.romaji)body.append(div('ro',l.romaji));body.append(div('zh',l.zh&&l.zh!==l.ja?l.zh:''))}
     else body.append(div('ja','♪ 間奏'));
     row.append(div('tm',fmt(l.t)),body);
     list.append(row);
@@ -247,6 +268,10 @@ function setCur(i){
 }
 setInterval(()=>{
   if(!ready||!lines.length||!player.getCurrentTime)return;
+  if(autoPick&&!durChecked&&player.getDuration&&player.getDuration()>0){
+    durChecked=true;const vd=player.getDuration(),best=closest(candList,vd),c=candList.find(x=>x.id===chosen);
+    if(c&&best.id!==c.id&&Math.abs(c.duration-vd)>10&&Math.abs(best.duration-vd)<Math.abs(c.duration-vd)-5){$('#cand').value=best.id;loadLyrics(best.id);toast('換成長度符合影片的歌詞版本');return}
+  }
   const t=player.getCurrentTime();
   if(loop&&cur>=0&&t>=lineEnd(cur)-0.05){player.seekTo(lineStart(cur),true);return}
   let i=-1; for(let k=0;k<lines.length;k++){if(lines[k].t+offset<=t+0.05)i=k;else break}
@@ -259,8 +284,8 @@ function setOffset(v){offset=Math.round(v*10)/10;showOffset();if(vid)store.set('
 // ---- events
 $('#f').addEventListener('submit',e=>{e.preventDefault();const v=$('#url').value.trim();if(v)loadVideo(v)});
 $('#sf').addEventListener('submit',async e=>{e.preventDefault();const q=$('#sq').value.trim();if(!q)return;
-  const c=await JP.searchLyrics([{q}]);fillCands(c);if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
-$('#cand').addEventListener('change',e=>{if(+e.target.value)loadLyrics(e.target.value)});
+  const c=await JP.searchLyrics([{q}]);fillCands(c);candList=c;autoPick=false;if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
+$('#cand').addEventListener('change',e=>{if(+e.target.value){autoPick=false;loadLyrics(e.target.value)}});
 $('#list').addEventListener('click',e=>{const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)});
 $('#list').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)}});
 $('#prev').onclick=()=>seekLine(cur-1);
