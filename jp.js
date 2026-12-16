@@ -68,14 +68,70 @@
     return { ruby, romaji: words.map(w => /[぀-ゟ]/.test(w) ? romaji(w) : w).join(' ') };
   }
 
+
+  // ---------- 韓文羅馬拼音（Revised Romanization + 連音、鼻音化、流音化）
+  const CHO = ['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'];
+  const JUNG = ['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','wo','we','wi','yu','eu','ui','i'];
+  // 收尾音：[單獨時的發音, 連音時留下的, 連音時移到下一字的初聲index]
+  const JONG = [null,['k','',0],['k','',1],['k','k',9],['n','',2],['n','n',12],['n','',2],['t','',3],['l','',5],
+    ['k','l',0],['m','l',6],['l','l',7],['l','l',9],['l','l',16],['p','l',17],['l','',5],['m','',6],['p','',7],
+    ['p','p',9],['t','',9],['t','',10],['ng',null,null],['t','',12],['t','',14],['k','',15],['t','',16],['p','',17],['t','',11]];
+  const HANGUL = /[가-힣]/;
+  function koRomanize(text) {
+    const syl = [...text].map(c => {
+      const n = c.charCodeAt(0) - 0xac00;
+      return n >= 0 && n < 11172 ? { cho: Math.floor(n / 588), jung: Math.floor(n % 588 / 28), jong: n % 28 } : { ch: c };
+    });
+    for (let i = 0; i < syl.length - 1; i++) {
+      const a = syl[i], b = syl[i + 1];
+      if (a.ch !== undefined || b.ch !== undefined || !a.jong) continue;
+      const J = JONG[a.jong];
+      if (b.cho === 11 && J[2] !== null) {            // 連音：받침 + ㅇ
+        if (a.jong === 27) { a.fin = ''; continue; }   // ㅎ 脫落
+        a.fin = J[1]; b.cho = J[2];
+        if (b.jung === 20 && [7, 25].includes(a.jong)) b.cho = a.jong === 7 ? 12 : 14; // 顎音化：같이→가치
+        continue;
+      }
+      let f = J[0];
+      if (a.jong === 27 && [0, 3, 12].includes(b.cho)) { a.fin = ''; b.cho = { 0: 15, 3: 16, 12: 14 }[b.cho]; continue; } // ㅎ 送氣化
+      if ([2, 6].includes(b.cho)) f = { k: 'ng', t: 'n', p: 'm' }[f] || f;          // 鼻音化
+      if (b.cho === 5) { if (f === 'n' || f === 'l') { f = 'l'; b.lr = 1; } else if (['ng', 'm'].includes(f)) b.rn = 1; else if (f === 'k') { f = 'ng'; b.rn = 1; } else if (f === 'p') { f = 'm'; b.rn = 1; } }
+      if (b.cho === 2 && f === 'l') b.ln = 1;          // ㄹ + ㄴ → ㄹㄹ
+      a.fin = f;
+    }
+    let out = '';
+    syl.forEach((x, i) => {
+      if (x.ch !== undefined) { out += x.ch; return; }
+      let c = CHO[x.cho];
+      if (x.lr || x.ln) c = 'l'; else if (x.rn) c = 'n';
+      const prevHangul = i > 0 && syl[i - 1].ch === undefined;
+      if (prevHangul && out && !out.endsWith('-') && c) out += '';
+      out += c + JUNG[x.jung] + (x.fin !== undefined ? x.fin : (x.jong ? JONG[x.jong][0] : ''));
+    });
+    return out;
+  }
+
+  // 每一句判斷語言
+  const KANA = /[぀-ヿ]/;
+  function langOf(text) {
+    if (HANGUL.test(text)) return 'ko';
+    if (KANA.test(text) || KANJI.test(text)) return 'ja';
+    return /[A-Za-z]/.test(text) ? 'en' : '';
+  }
+  function songLang(texts) {
+    const c = { ja: 0, ko: 0, en: 0 };
+    texts.forEach(t => { const l = langOf(t); if (l) c[l]++; });
+    return c.ko > c.ja && c.ko >= c.en * 0.3 ? 'ko' : c.ja >= c.en * 0.3 && c.ja > 0 ? 'ja' : (c.ko ? 'ko' : 'en');
+  }
+
   // ---------- 歌詞
-  const NOISE = /(official|music\s*video|lyrics?\s*video|lyrics?|\bmv\b|\bpv\b|full\s*ver\.?|audio|video|\b4k\b|\bhd\b|歌詞|公式|フル|ミュージックビデオ)/gi;
+  const NOISE = /(official|music\s*video|lyrics?\s*video|lyrics?|\bmv\b|\bpv\b|full\s*ver\.?|audio|video|\b4k\b|\bhd\b|歌詞|公式|フル|ミュージックビデオ|뮤직비디오|가사|공식|\bm\/v\b)/gi;
   function guessQueries(title, author) {
-    const quoted = title.match(/[「『](.+?)[」』]/);
-    let t = title.replace(/[\[【(（].*?[\]】)）]/g, ' ').replace(/[「『」』]/g, ' ');
+    const quoted = title.match(/[「『](.+?)[」』]/) || title.match(/\s['‘’"“”](.+?)['‘’"“”](?:\s|$)/);
+    let t = title.replace(/[\[【(（].*?[\]】)）]/g, ' ').replace(/[「『」』“”"]/g, ' ');
     let artist = '', track = '';
-    if (quoted) { track = quoted[1]; artist = title.split(/[「『]/)[0]; }
-    else if (/\s[-–—/|]\s/.test(t)) { const i = t.search(/\s[-–—/|]\s/); artist = t.slice(0, i); track = t.slice(i + 3); }
+    if (quoted) { track = quoted[1]; artist = title.slice(0, quoted.index).replace(/[\[【(（].*?[\]】)）]/g, ' '); }
+    else if (/\s[-–—/|_]\s/.test(t)) { const i = t.search(/\s[-–—/|_]\s/); artist = t.slice(0, i); track = t.slice(i + 3); }
     else track = t;
     const clean = x => x.replace(NOISE, ' ').replace(/\s+/g, ' ').replace(/^[\s\-/|]+|[\s\-/|]+$/g, '');
     artist = clean(artist); track = clean(track);
@@ -116,8 +172,8 @@
     return lines.sort((a, b) => a.t - b.t);
   }
 
-  const gtx = q => 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=zh-TW&dt=t&q=' + encodeURIComponent(q);
-  async function translate(texts) {
+    async function translate(texts, sl = 'auto') {
+    const gtx = q => 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + sl + '&tl=zh-TW&dt=t&q=' + encodeURIComponent(q);
     const uniq = [...new Set(texts.filter(Boolean))], out = {};
     if (!uniq.length) return out;
     try {
@@ -129,7 +185,7 @@
       try { const d = await (await fetch(gtx(t))).json(); out[t] = d[0].map(x => x[0] || '').join('').trim(); }
       catch {
         try {
-          const d = await (await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: t, langpair: 'ja|zh-TW' }))).json();
+          const d = await (await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: t, langpair: (sl === 'auto' ? 'en' : sl) + '|zh-TW' }))).json();
           out[t] = (d.responseData && d.responseData.translatedText || '').trim();
         } catch { out[t] = ''; }
       }
@@ -137,6 +193,6 @@
     return out;
   }
 
-  const api = { kata2hira, romaji, splitRuby, analyze, guessQueries, searchLyrics, parseLrc, translate };
+  const api = { koRomanize, langOf, songLang, kata2hira, romaji, splitRuby, analyze, guessQueries, searchLyrics, parseLrc, translate };
   if (typeof module !== 'undefined') module.exports = api; else root.JP = api;
 })(this);

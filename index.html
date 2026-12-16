@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>日文學習播放器</title>
-<meta name="description" content="貼上 YouTube 網址，自動顯示日文（振假名）、羅馬拼音、中文三行同步歌詞，用歌學日文。">
+<title>歌詞學語言</title>
+<meta name="description" content="貼上 YouTube 網址，自動顯示日文、韓文、英文歌的原文、羅馬拼音、中文同步歌詞，用歌學語言。">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="日文歌詞">
+<meta name="apple-mobile-web-app-title" content="歌詞學語言">
 <meta name="theme-color" content="#d93a1f">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Noto+Sans+TC:wght@400;500&family=Noto+Sans+KR:wght@400;500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#121212);--panel:light-dark(#f4f2ef,#1d1c1b);--line:light-dark(#e3dfd9,#2e2c2a);
@@ -57,6 +57,9 @@ rt{font-size:.48em;color:var(--mute);font-weight:400}
 .l .zh{font:15px/1.5 var(--tc);color:var(--mute)}
 .l.gap .ja{color:var(--mute);font-size:14px}
 body.no-furi rt{visibility:hidden}
+body:not([data-lang=ja]) #t-furi{display:none}
+body[data-lang=en] #t-ro{display:none}
+body[data-lang=ko] .ja{font-family:"Noto Sans KR",var(--jp)}
 body.no-ro .ro{display:none}
 body.no-zh .zh{display:none}
 body.no-ja .ja{filter:blur(7px)}
@@ -70,15 +73,15 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
-<body>
+<body data-lang="ja">
 <header>
-  <h1><b>日</b>日文學習播放器</h1>
+  <h1><b>日韓英</b>歌詞學語言</h1>
   <form id="f"><input id="url" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off"><button class="primary">載入</button></form>
 </header>
 <main>
   <section class="stage">
     <div class="video"><div id="yt"></div></div>
-    <div class="now" id="now"><div class="ja">歌で日本語を練習しよう</div><div class="ro">uta de nihongo o renshuu shiyou</div><div class="zh">歌詞會自動抓、自動翻譯</div></div>
+    <div class="now" id="now"><div class="ja">日本語・한국어・English</div><div class="ro">nihongo · hangugeo · English</div><div class="zh">貼上 YouTube 網址，歌詞自動抓、自動翻譯</div></div>
     <div class="bar">
       <button id="prev" title="上一句 (←)">◀ 上一句</button>
       <button id="loop" title="單句重複 (R)">⟲ 單句重複</button>
@@ -88,7 +91,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
     </div>
     <div class="bar">
       <span class="lbl">顯示</span>
-      <button id="t-furi" class="on">振假名</button><button id="t-ro" class="on">羅馬拼音</button><button id="t-zh" class="on">中文</button><button id="t-ja" title="模糊日文來練聽力；滑鼠移上去可看">遮日文</button>
+      <button id="t-furi" class="on">振假名</button><button id="t-ro" class="on">羅馬拼音</button><button id="t-zh" class="on">中文</button><button id="t-ja" title="模糊原文來練聽力；點一下或滑鼠移上去可看">遮原文</button>
     </div>
     <div class="bar">
       <span class="lbl">歌詞時間差</span>
@@ -102,7 +105,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
       <select id="cand" aria-label="歌詞版本"></select>
       <form id="sf"><input id="sq" placeholder="找不到？輸入歌名 歌手"><button>搜尋歌詞</button></form>
     </div>
-    <div class="list" id="list"><div class="empty">貼上 YouTube 網址後，這裡會出現<br>日文（含振假名）・羅馬拼音・中文 三行歌詞</div></div>
+    <div class="list" id="list"><div class="empty">貼上 YouTube 網址後，這裡會出現<br>原文・羅馬拼音・中文 同步歌詞<br>支援日文（含振假名）、韓文、英文歌</div></div>
   </section>
 </main>
 <div class="toast" id="toast"></div>
@@ -133,7 +136,6 @@ const vidOf = s => { s=s.trim(); const m=s.match(/(?:v=|youtu\.be\/|shorts\/|emb
 // 日文字典（第一次約 12MB，之後瀏覽器會快取）
 let tokP = null;
 const tokenizer = () => tokP ||= new Promise((res, rej) => kuromoji.builder({dicPath:'dict/'}).build((e,t)=>e?rej(e):res(t)));
-tokenizer().catch(()=>{tokP=null});
 
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('yt',{playerVars:{rel:0,playsinline:1,cc_load_policy:0},events:{
@@ -185,14 +187,21 @@ async function loadLyrics(id){
     const d=await (await fetch('https://lrclib.net/api/get/'+id)).json();
     const raw=JP.parseLrc(d.syncedLyrics);
     if(!raw.length)throw new Error('這個版本沒有時間軸歌詞');
-    $('#list').replaceChildren(div('empty','載入日文字典、翻譯中…（第一次約需 10–30 秒）'));
+    const texts=raw.map(l=>l.ja), lang=JP.songLang(texts.filter(Boolean));
+    const needJa=texts.some(t=>JP.langOf(t)==='ja');
+    $('#list').replaceChildren(div('empty',needJa?'載入日文字典、翻譯中…（第一次約需 10–30 秒）':'翻譯中…'));
     const tk='tr:'+id, tr=store.get(tk,{});
-    const missing=raw.map(l=>l.ja).filter(t=>t&&!tr[t]);
-    const [tok,newTr]=await Promise.all([tokenizer(),missing.length?JP.translate(missing):{}]);
+    const missing=texts.filter(t=>t&&!tr[t]);
+    const [tok,newTr]=await Promise.all([needJa?tokenizer():null,missing.length?JP.translate(missing,lang):{}]);
     for(const k in newTr)if(newTr[k])tr[k]=newTr[k];
     store.set(tk,tr);
     if(vid!==forVid)return;
-    lines=raw.map(l=>{const a=l.ja?JP.analyze(tok,l.ja):{ruby:[],romaji:''};return {...l,ruby:a.ruby,romaji:a.romaji,zh:tr[l.ja]||''}});
+    const prep=t=>{const g=JP.langOf(t);
+      if(g==='ja')return JP.analyze(tok,t);
+      if(g==='ko')return {ruby:[[t,null]],romaji:JP.koRomanize(t)};
+      return {ruby:[[t,null]],romaji:''};};
+    lines=raw.map(l=>{const a=l.ja?prep(l.ja):{ruby:[],romaji:''};return {...l,ruby:a.ruby,romaji:a.romaji,zh:tr[l.ja]||''}});
+    document.body.dataset.lang=lang;
     cur=-1; if(vid) store.set('lyr:'+vid,id);
     renderList();
     if(lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文，重新整理可再試一次');
@@ -204,7 +213,7 @@ function renderList(){
   lines.forEach((l,i)=>{
     const row=document.createElement('div'); row.className='l'+(l.ja?'':' gap'); row.dataset.i=i; row.tabIndex=0;
     const body=document.createElement('div');
-    if(l.ja){body.append(rubyEl(l.ruby),div('ro',l.romaji),div('zh',l.zh))}
+    if(l.ja){body.append(rubyEl(l.ruby));if(l.romaji)body.append(div('ro',l.romaji));if(l.zh&&l.zh!==l.ja)body.append(div('zh',l.zh))}
     else body.append(div('ja','♪ 間奏'));
     row.append(div('tm',fmt(l.t)),body);
     list.append(row);
@@ -215,7 +224,7 @@ function showNow(){
   const n=$('#now'); n.replaceChildren();
   const l=lines[cur];
   if(!l){n.append(div('ja','♪'));return}
-  if(l.ja) n.append(rubyEl(l.ruby),div('ro',l.romaji),div('zh',l.zh)); else n.append(div('ja','♪ 間奏'));
+  if(l.ja){n.append(rubyEl(l.ruby));if(l.romaji)n.append(div('ro',l.romaji));if(l.zh&&l.zh!==l.ja)n.append(div('zh',l.zh))} else n.append(div('ja','♪ 間奏'));
   const nx=lines.slice(cur+1).find(x=>x.ja); if(nx) n.append(div('next','下一句　'+nx.ja));
 }
 
