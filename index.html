@@ -140,6 +140,13 @@ const tokenizer = () => tokP ||= new Promise((res, rej) => kuromoji.builder({dic
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('yt',{playerVars:{rel:0,playsinline:1,cc_load_policy:0},events:{
     onReady:()=>{ready=true;if(pendingVid){player.cueVideoById(pendingVid);pendingVid=null}},
+    onError:e=>{
+      const blocked=[101,150,153].includes(e.data);
+      const box=$('#now');box.replaceChildren(
+        div('ja',blocked?'這支影片不允許在其他網站播放':'影片無法播放（錯誤 '+e.data+'）'),
+        div('zh',blocked?'很多韓國經紀公司的 MV 會這樣。到 YouTube 搜尋同一首歌的「Lyrics」影片或「Topic」音源，把那個連結貼上來就行。':'換一個同一首歌的影片連結試試看。'));
+      toast(blocked?'這支 MV 禁止嵌入播放，換一個版本的連結':'影片無法播放');
+    },
   }});
 };
 
