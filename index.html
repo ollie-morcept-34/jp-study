@@ -56,6 +56,15 @@ rt{font-size:.48em;color:var(--mute);font-weight:400}
 .l .ro{font:14px/1.4 Inter,sans-serif;color:var(--red)}
 .l .zh{font:15px/1.5 var(--tc);color:var(--mute)}
 .zh:empty{display:none}
+.warn{background:var(--redbg);border-left:4px solid var(--red);border-radius:10px;padding:12px 14px;margin-bottom:10px;font-size:15px}
+body.aligning .l{outline:1px dashed var(--red);outline-offset:-3px}
+body.aligning .list::before{content:"對齊模式：聽到哪一句開唱，就點那一句";display:block;position:sticky;top:0;z-index:1;background:var(--red);color:#fff;padding:8px 12px;border-radius:10px;font-size:14px;margin-bottom:6px}
+@media(max-width:960px){body.aligning .list::before{top:calc(56.25vw + 4px)}}
+.load{display:grid;justify-items:center;gap:10px;padding:8px 0;text-align:center}
+.load .pct{font:600 56px/1 Inter,sans-serif;color:var(--red);font-variant-numeric:tabular-nums}
+.load .track{width:min(100%,360px);height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.load .fill{height:100%;width:0;background:var(--red);border-radius:5px;transition:width .25s}
+.load .stage{color:var(--mute);font-size:15px}
 .l.gap .ja{color:var(--mute);font-size:14px}
 body.no-furi rt{visibility:hidden}
 body:not([data-lang=ja]) #t-furi{display:none}
@@ -95,29 +104,31 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
       <button id="t-furi" class="on">振假名</button><button id="t-ro" class="on">羅馬拼音</button><button id="t-zh" class="on">中文</button><button id="t-ja" title="模糊原文來練聽力；點一下或滑鼠移上去可看">遮原文</button>
     </div>
     <div class="bar">
-      <span class="lbl">歌詞時間差</span>
-      <button id="om">−0.5s</button><span class="val" id="ov">0.0s</span><button id="op">+0.5s</button>
-      <button id="sync" title="在下一句開唱的瞬間按 (S)">對齊：下一句「現在」開始</button>
+      <button id="align" title="開啟後，聽到哪一句開唱就點那一句 (A)">對齊模式</button>
+      <span class="lbl">時間差</span>
+      <button id="om" aria-label="歌詞提早 0.5 秒">−0.5</button><span class="val" id="ov">0.0s</span><button id="op" aria-label="歌詞延後 0.5 秒">+0.5</button>
+      <button id="reset">重設</button>
     </div>
-    <p class="hint"><kbd>空白</kbd> 播放／暫停　<kbd>←</kbd><kbd>→</kbd> 上下句　<kbd>R</kbd> 單句重複　<kbd>S</kbd> 對齊時間　點任一句歌詞可跳過去</p>
+    <p class="hint"><kbd>空白</kbd> 播放／暫停　<kbd>←</kbd><kbd>→</kbd> 上下句　<kbd>R</kbd> 單句重複　<kbd>A</kbd> 對齊模式　點任一句歌詞可跳過去</p>
   </section>
   <section>
     <div class="meta">
       <select id="cand" aria-label="歌詞版本"></select>
       <form id="sf"><input id="sq" placeholder="找不到？輸入歌名 歌手"><button>搜尋歌詞</button></form>
     </div>
+    <div class="warn" id="warn" hidden></div>
     <div class="list" id="list"><div class="empty">貼上 YouTube 網址後，這裡會出現<br>原文・羅馬拼音・中文 同步歌詞<br>支援日文（含振假名）、韓文、英文歌</div></div>
   </section>
 </main>
 <div class="toast" id="toast"></div>
 <script src="kuromoji.js"></script>
-<script src="jp.js?v=6"></script>
+<script src="jp.js?v=7"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
 const $ = s => document.querySelector(s);
 const store = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let player=null, ready=false, vid=null, lines=[], cur=-1, loop=false, offset=0, pendingVid=null;
+let player=null, ready=false, vid=null, lines=[], cur=-1, loop=false, anchors={}, aligning=false, pendingVid=null;
 
 const toast = m => {const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2200)};
 const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
@@ -136,7 +147,8 @@ const vidOf = s => { s=s.trim(); const m=s.match(/(?:v=|youtu\.be\/|shorts\/|emb
 
 // 日文字典（第一次約 12MB，之後瀏覽器會快取）
 let tokP = null;
-const tokenizer = () => tokP ||= new Promise((res, rej) => kuromoji.builder({dicPath:'dict/'}).build((e,t)=>e?rej(e):res(t)));
+let tokReady=false;
+const tokenizer = () => tokP ||= new Promise((res, rej) => kuromoji.builder({dicPath:'dict/'}).build((e,t)=>{if(e){tokP=null;rej(e)}else{tokReady=true;res(t)}}));
 
 window.onYouTubeIframeAPIReady = () => {
   player = new YT.Player('yt',{playerVars:{rel:0,playsinline:1,cc_load_policy:0},events:{
@@ -164,7 +176,7 @@ function videoInfo(id){
 async function loadVideo(input){
   const id=vidOf(input);
   if(!id){toast('看不懂這個 YouTube 網址');return}
-  vid=id; offset=store.get('off:'+vid,0); showOffset(); lines=[]; cur=-1;
+  vid=id; lines=[]; cur=-1; anchors={}; showOffset(); $('#warn').hidden=true;
   location.hash='v-'+vid;
   if(ready) player.cueVideoById(vid); else pendingVid=vid;
   $('#list').replaceChildren(div('empty','讀取影片資訊…'));
@@ -198,37 +210,62 @@ function fillCands(cs){
   if(!cs.length){const o=document.createElement('option');o.textContent='（沒有找到歌詞）';s.append(o)}
 }
 
+// 日文字典下載進度（攔 kuromoji 的 XHR）
+const DICT_BYTES=17791956; let dictLoaded={};
+{const op=XMLHttpRequest.prototype.open,sd=XMLHttpRequest.prototype.send;
+ XMLHttpRequest.prototype.open=function(m,u){this._u=String(u);return op.apply(this,arguments)};
+ XMLHttpRequest.prototype.send=function(){if(this._u&&this._u.includes('dict/')){const u=this._u;this.addEventListener('progress',e=>{dictLoaded[u]=e.loaded;onDict()});this.addEventListener('load',()=>{dictLoaded[u]=Math.max(dictLoaded[u]||0,1);onDict()})}return sd.apply(this,arguments)}}
+let onDict=()=>{};
+
+function showLoad(){
+  const box=document.createElement('div');box.className='load';
+  const pct=div('pct','0%'),track=div('track',''),fill=div('fill',''),stage=div('stage','下載歌詞…');
+  track.append(fill);const skip=document.createElement('button');skip.textContent='先看歌詞，中文晚點補上';skip.hidden=true;
+  box.append(pct,track,stage,skip);$('#now').replaceChildren(box);$('#list').replaceChildren(div('empty','歌詞準備中…'));
+  let shown=0;
+  return {set(p,txt){p=Math.max(shown,Math.min(100,Math.round(p)));shown=p;pct.textContent=p+'%';fill.style.width=p+'%';if(txt)stage.textContent=txt},skip};
+}
+
 async function loadLyrics(id){
-  const forVid=vid, token=Symbol(); loadLyrics.cur=token; chosen=+id;
-  $('#list').replaceChildren(div('empty','下載歌詞…'));
+  const token=Symbol(); loadLyrics.cur=token; chosen=+id; lenWarned=false; $('#warn').hidden=true;
+  const L=showLoad();
   try{
     const r=await fetch('https://lrclib.net/api/get/'+id); const d=await r.json();
     const raw=JP.parseLrc(d.syncedLyrics);
     if(!raw.length)throw new Error('這個版本沒有時間軸歌詞，換下拉選單裡的其他版本');
+    if(loadLyrics.cur!==token)return;
+    loadAnchors();
     const texts=raw.map(l=>l.ja), lang=JP.songLang(texts.filter(Boolean));
     const needJa=texts.some(t=>JP.langOf(t)==='ja');
     const tk='tr:'+id, tr=store.get(tk,{});
-    // 1) 先顯示原文＋拼音（日文要等字典）
-    if(needJa)$('#list').replaceChildren(div('empty','載入日文字典…（第一次約需 10–30 秒，之後會很快）'));
-    const tok=needJa?await tokenizer():null;
-    if(loadLyrics.cur!==token)return;
+    const missing=[...new Set(texts.filter(t=>t&&!tr[t]))];
+    // 進度：歌詞 10%｜日文字典 40%（日文歌才有）｜翻譯 其餘
+    const W={lyr:10,dict:needJa?40:0}; W.tr=100-W.lyr-W.dict;
+    let dictP=needJa&&tokReady?1:0, trP=missing.length?0:1;
+    const upd=()=>{if(loadLyrics.cur!==token)return;
+      const txt=needJa&&dictP<1?(dictP>=.99?'建立日文字典索引…':`下載日文字典… ${Math.round(dictP*100)}%（只有第一次需要）`):(trP<1?`翻譯中文… ${Math.round(trP*missing.length)} / ${missing.length} 句`:'整理歌詞…');
+      L.set(W.lyr+W.dict*dictP+W.tr*trP,txt)};
+    onDict=()=>{const got=Object.values(dictLoaded).reduce((a,b)=>a+b,0);dictP=Math.min(.99,got/DICT_BYTES);upd()};
+    upd();
+    let done=false, rendered=false, tok=null;
     const prep=t=>{const g=JP.langOf(t);
       if(g==='ja')return JP.analyze(tok,t);
       if(g==='ko')return {ruby:[[t,null]],romaji:JP.koRomanize(t)};
       return {ruby:[[t,null]],romaji:''};};
-    lines=raw.map(l=>{const a=l.ja?prep(l.ja):{ruby:[],romaji:''};return {...l,ruby:a.ruby,romaji:a.romaji,zh:tr[l.ja]||''}});
-    document.body.dataset.lang=lang;
-    cur=-1; if(vid) store.set('lyr:'+vid,id);
-    renderList();
-    // 2) 中文翻好一段補一段
-    const missing=texts.filter(t=>t&&!tr[t]);
-    if(!missing.length)return;
-    toast('翻譯中文…');
-    const fill=m=>{if(loadLyrics.cur!==token)return;for(const k in m)if(m[k])tr[k]=m[k];lines.forEach(l=>{if(l.ja&&tr[l.ja])l.zh=tr[l.ja]});updateZh()};
-    await JP.translate(missing,lang,fill);
-    store.set(tk,tr);
-    if(loadLyrics.cur===token&&lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文（翻譯服務忙碌），晚點重新整理會再補');
-  }catch(e){if(loadLyrics.cur===token)$('#list').replaceChildren(div('empty','歌詞載入失敗：'+(e.message||e)))}
+    const render=()=>{if(rendered||loadLyrics.cur!==token)return;rendered=true;
+      lines=raw.map(l=>{const a=l.ja?prep(l.ja):{ruby:[],romaji:''};return {...l,ruby:a.ruby,romaji:a.romaji,zh:tr[l.ja]||''}});
+      document.body.dataset.lang=lang; cur=-1; if(vid) store.set('lyr:'+vid,id); renderList(); showOffset()};
+    const fill=m=>{if(loadLyrics.cur!==token)return;for(const k in m)if(m[k])tr[k]=m[k];if(rendered){lines.forEach(l=>{if(l.ja&&tr[l.ja])l.zh=tr[l.ja]});updateZh()}};
+    const trJob=missing.length?JP.translate(missing,lang,fill,(n,tot)=>{trP=n/tot;upd()}).then(m=>{fill(m);store.set(tk,tr);trP=1;upd()}):Promise.resolve();
+    if(needJa){tok=await tokenizer();dictP=1;upd()}
+    // 字典好了以後才能讓使用者跳過等待
+    L.skip.hidden=!missing.length; L.skip.onclick=()=>{render();showNow()};
+    await trJob;
+    if(loadLyrics.cur!==token)return;
+    L.set(100,'完成');
+    render(); updateZh(); showNow();
+    if(lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文（翻譯服務忙碌），晚點重新整理會再補');
+  }catch(e){if(loadLyrics.cur===token){$('#list').replaceChildren(div('empty','歌詞載入失敗：'+(e.message||e)));$('#now').replaceChildren(div('zh','歌詞載入失敗'))}}
 }
 
 function updateZh(){
@@ -256,8 +293,12 @@ function showNow(){
   const nx=lines.slice(cur+1).find(x=>x.ja); if(nx) n.append(div('next','下一句　'+nx.ja));
 }
 
-const lineStart=i=>lines[i].t+offset;
-const lineEnd=i=>i+1<lines.length?lines[i+1].t+offset:Infinity;
+// 分段時間差：每個「對齊點」管它之後的句子（MV 中間有插段也能對）
+const keys=()=>Object.keys(anchors).map(Number).sort((a,b)=>a-b);
+function govKey(i){const ks=keys();let g=ks.length?ks[0]:null;for(const k of ks)if(k<=i)g=k;return g}
+const offFor=i=>{const g=govKey(i);return g==null?0:anchors[g]};
+const lineStart=i=>lines[i].t+offFor(i);
+const lineEnd=i=>i+1<lines.length?lineStart(i+1):Infinity;
 function seekLine(i){if(!lines.length||!ready)return;i=Math.max(0,Math.min(lines.length-1,i));player.seekTo(Math.max(0,lineStart(i)-0.15),true);if(player.getPlayerState()!==1)player.playVideo();setCur(i)}
 function setCur(i){
   if(i===cur)return; cur=i;
@@ -274,29 +315,46 @@ setInterval(()=>{
   }
   const t=player.getCurrentTime();
   if(loop&&cur>=0&&t>=lineEnd(cur)-0.05){player.seekTo(lineStart(cur),true);return}
-  let i=-1; for(let k=0;k<lines.length;k++){if(lines[k].t+offset<=t+0.05)i=k;else break}
-  if(i!==cur)setCur(i);
+  let i=-1; for(let k=0;k<lines.length;k++){if(lineStart(k)<=t+0.05)i=k}
+  if(i!==cur){setCur(i);showOffset()}
+  checkLength();
 },80);
 
-function showOffset(){$('#ov').textContent=(offset>0?'+':'')+offset.toFixed(1)+'s'}
-function setOffset(v){offset=Math.round(v*10)/10;showOffset();if(vid)store.set('off:'+vid,offset);cur=-2}
+const ancKey=()=>'anc:'+vid+':'+chosen;
+function saveAnchors(){store.set(ancKey(),anchors);showOffset();const c=cur;cur=-2;if(c>=0)setCur(c);if(keys().length)$('#warn').hidden=true}
+function loadAnchors(){anchors=store.get(ancKey(),null)||(()=>{const o=store.get('off:'+vid,0);return o?{0:o}:{}})();showOffset()}
+function showOffset(){const o=lines.length?offFor(Math.max(cur,0)):0;$('#ov').textContent=(o>0?'+':'')+o.toFixed(1)+'s'}
+function nudge(d){const i=Math.max(cur,0);let g=govKey(i);if(g==null){g=0;anchors[0]=0}anchors[g]=Math.round((anchors[g]+d)*10)/10;saveAnchors()}
+function anchorAt(i){if(!ready||!lines[i])return;anchors[i]=Math.round((player.getCurrentTime()-lines[i].t)*10)/10;
+  for(const k of keys())if(k>i&&anchors[k]===undefined)delete anchors[k];
+  saveAnchors();toast(`已對齊第 ${i+1} 句（時間差 ${(anchors[i]>0?'+':'')+anchors[i].toFixed(1)}s）`)}
+// 影片比歌曲長很多 → 提醒用對齊模式
+let lenWarned=false;
+function checkLength(){
+  if(lenWarned||!lines.length||keys().length||!player.getDuration)return;
+  const vd=player.getDuration(),c=candList.find(x=>x.id===chosen);if(!vd||!c)return;
+  lenWarned=true;const diff=Math.round(vd-c.duration);
+  if(diff>8){const w=$('#warn');w.textContent=`這支影片比歌曲長 ${diff} 秒（MV 可能有劇情或插段），歌詞可能會提早。按「對齊模式」，聽到開唱的瞬間點那一句就對上了。`;w.hidden=false}
+}
 
 // ---- events
 $('#f').addEventListener('submit',e=>{e.preventDefault();const v=$('#url').value.trim();if(v)loadVideo(v)});
 $('#sf').addEventListener('submit',async e=>{e.preventDefault();const q=$('#sq').value.trim();if(!q)return;
   const c=await JP.searchLyrics([{q}]);fillCands(c);candList=c;autoPick=false;if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
 $('#cand').addEventListener('change',e=>{if(+e.target.value){autoPick=false;loadLyrics(e.target.value)}});
-$('#list').addEventListener('click',e=>{const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)});
+$('#list').addEventListener('click',e=>{const r=e.target.closest('.l');if(!r)return;if(aligning)anchorAt(+r.dataset.i);else seekLine(+r.dataset.i)});
 $('#list').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)}});
 $('#prev').onclick=()=>seekLine(cur-1);
 $('#next').onclick=()=>seekLine(cur+1);
 const toggleLoop=()=>{loop=!loop;$('#loop').classList.toggle('on',loop);toast(loop?'單句重複：開':'單句重複：關')};
 $('#loop').onclick=toggleLoop;
 document.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{if(!ready)return;player.setPlaybackRate(+b.dataset.rate);document.querySelectorAll('[data-rate]').forEach(x=>x.classList.toggle('on',x===b))});
-$('#om').onclick=()=>setOffset(offset-0.5);
-$('#op').onclick=()=>setOffset(offset+0.5);
-const sync=()=>{if(!ready||!lines.length)return;const t=player.getCurrentTime();const n=lines.findIndex((l,k)=>k>cur&&l.ja);if(n<0)return;setOffset(t-lines[n].t);toast('已對齊，時間差 '+$('#ov').textContent)};
-$('#sync').onclick=sync;
+$('#om').onclick=()=>nudge(-0.5);
+$('#op').onclick=()=>nudge(0.5);
+$('#reset').onclick=()=>{anchors={};saveAnchors();toast('時間差已重設')};
+const toggleAlign=()=>{aligning=!aligning;$('#align').classList.toggle('on',aligning);document.body.classList.toggle('aligning',aligning);
+  toast(aligning?'對齊模式：聽到哪一句開唱，就點那一句':'對齊模式：關（點歌詞＝跳過去）');if(aligning&&ready&&player.getPlayerState()!==1)player.playVideo()};
+$('#align').onclick=toggleAlign;
 const views={furi:'no-furi',ro:'no-ro',zh:'no-zh',ja:'no-ja'};
 const view=store.get('view',{furi:1,ro:1,zh:1,ja:0});
 for(const k in views){
@@ -310,7 +368,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='ArrowLeft'){e.preventDefault();seekLine(cur-1)}
   else if(e.key==='ArrowRight'){e.preventDefault();seekLine(cur+1)}
   else if(e.key==='r'||e.key==='R')toggleLoop();
-  else if(e.key==='s'||e.key==='S')sync();
+  else if(e.key==='a'||e.key==='A')toggleAlign();
 });
 
 // 開啟時：網址 #v-影片ID 或上次看的影片

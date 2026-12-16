@@ -191,11 +191,12 @@
     } catch { }
     return map;
   }
-  async function translate(texts, sl = 'auto', onPart) {
+  async function translate(texts, sl = 'auto', onPart, onTick) {
     const gtx = q => 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + sl + '&tl=zh-TW&dt=t&q=' + encodeURIComponent(q);
     const join = d => d[0].map(x => x[0] || '').join('');
     const uniq = [...new Set(texts.filter(Boolean))], out = {};
-    let googleDown = false, usedMM = false;
+    let googleDown = false, usedMM = false, done = 0;
+    const tick = n => { done += n; if (onTick) onTick(done, uniq.length); };
     const mm = async t => {
       usedMM = true;
       try {
@@ -216,11 +217,11 @@
       if (!googleDown) {
         try {
           const lines = join(await get(gtx(chunk.join('\n')), 6000)).split('\n');
-          if (lines.length === chunk.length) { chunk.forEach((t, k) => part[t] = lines[k].trim()); ok = true; }
+          if (lines.length === chunk.length) { chunk.forEach((t, k) => part[t] = lines[k].trim()); ok = true; tick(chunk.length); }
         } catch { googleDown = true; }
       }
       if (!ok) for (let k = 0; k < chunk.length; k += 8)   // 備援：一次 8 句並行
-        await Promise.all(chunk.slice(k, k + 8).map(async t => { part[t] = await one(t); }));
+        await Promise.all(chunk.slice(k, k + 8).map(async t => { part[t] = await one(t); tick(1); }));
       Object.assign(out, await toTrad(part, usedMM));
       if (onPart) onPart(out);
     }));
