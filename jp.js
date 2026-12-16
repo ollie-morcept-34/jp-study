@@ -180,8 +180,8 @@
   };
   const SIMP = /[们这个为说时会么没过还来对开发现应该样东车门问见长马爱让给请认识语话谁读写觉经记录飞电视头号书买卖钱钟关难梦泪亲远运边进连选达迟灵颜忆归恋声动梦]/;
   let cc = null;
-  async function toTrad(map) {
-    if (!Object.values(map).some(v => SIMP.test(v))) return map;
+  async function toTrad(map, force) {
+    if (!force && !Object.values(map).some(v => SIMP.test(v))) return map;
     try {
       if (!cc && typeof document !== 'undefined') {
         await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'opencc-cn2t.js'; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
@@ -195,28 +195,35 @@
     const gtx = q => 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + sl + '&tl=zh-TW&dt=t&q=' + encodeURIComponent(q);
     const join = d => d[0].map(x => x[0] || '').join('');
     const uniq = [...new Set(texts.filter(Boolean))], out = {};
-    let googleDown = false;
-    const one = async t => {
-      if (!googleDown) { try { return join(await get(gtx(t))).trim(); } catch { googleDown = true; } }
+    let googleDown = false, usedMM = false;
+    const mm = async t => {
+      usedMM = true;
       try {
-        const d = await get('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: t, langpair: (sl === 'auto' ? 'en' : sl) + '|zh-TW' }));
+        const d = await get('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: t, langpair: (sl === 'auto' ? 'en' : sl) + '|zh-TW' }), 8000);
         return (d.responseData && d.responseData.translatedText || '').trim();
       } catch { return ''; }
     };
-    for (let i = 0; i < uniq.length; i += 20) {
-      const chunk = uniq.slice(i, i + 20), part = {};
+    const one = async t => {
+      if (!googleDown) { try { return join(await get(gtx(t), 5000)).trim(); } catch { googleDown = true; } }
+      return mm(t);
+    };
+    // 每 15 句一段，所有段落同時送出
+    const chunks = [];
+    for (let i = 0; i < uniq.length; i += 15) chunks.push(uniq.slice(i, i + 15));
+    await Promise.all(chunks.map(async chunk => {
+      const part = {};
       let ok = false;
       if (!googleDown) {
         try {
-          const lines = join(await get(gtx(chunk.join('\n')), 12000)).split('\n');
+          const lines = join(await get(gtx(chunk.join('\n')), 6000)).split('\n');
           if (lines.length === chunk.length) { chunk.forEach((t, k) => part[t] = lines[k].trim()); ok = true; }
         } catch { googleDown = true; }
       }
-      if (!ok) for (let k = 0; k < chunk.length; k += 4)   // 一次 4 句並行
-        await Promise.all(chunk.slice(k, k + 4).map(async t => { part[t] = await one(t); }));
-      Object.assign(out, await toTrad(part));
+      if (!ok) for (let k = 0; k < chunk.length; k += 8)   // 備援：一次 8 句並行
+        await Promise.all(chunk.slice(k, k + 8).map(async t => { part[t] = await one(t); }));
+      Object.assign(out, await toTrad(part, usedMM));
       if (onPart) onPart(out);
-    }
+    }));
     return out;
   }
 
