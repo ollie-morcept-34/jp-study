@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日文學習播放器</title>
+<meta name="description" content="貼上 YouTube 網址，自動顯示日文（振假名）、羅馬拼音、中文三行同步歌詞，用歌學日文。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="日文歌詞">
+<meta name="theme-color" content="#d93a1f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Noto+Sans+TC:wght@400;500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121212);--panel:light-dark(#f4f2ef,#1d1c1b);--line:light-dark(#e3dfd9,#2e2c2a);
+  --ink:light-dark(#151515,#f2efea);--mute:light-dark(#6b6660,#a39d95);
+  --red:light-dark(#d93a1f,#ff6a4a);--redbg:light-dark(#fdebe6,#3a1d16);
+  --jp:"Zen Kaku Gothic New","Noto Sans JP",sans-serif;--tc:"Noto Sans TC","PingFang TC",sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,var(--tc);overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px clamp(16px,3vw,32px);border-bottom:1px solid var(--line)}
+header h1{margin:0;font:700 22px/1.1 var(--jp);display:flex;gap:8px;align-items:center}
+header h1 b{background:var(--red);color:#fff;border-radius:6px;padding:4px 7px;font-size:18px}
+form{display:flex;gap:8px;flex:1 1 420px}
+input,select{min-height:44px;font-size:16px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 12px}
+form input{flex:1}
+button{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 14px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--mute)}
+button.on,button.primary{background:var(--red);border-color:var(--red);color:#fff}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;padding:20px clamp(16px,3vw,32px);max-width:1500px;margin:auto}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:sticky;top:12px;align-self:start;display:grid;gap:14px}
+@media(max-width:960px){.stage{display:contents}.video{position:sticky;top:0;z-index:2;border-radius:0;margin-inline:calc(-1*clamp(16px,3vw,32px))}.now{min-height:0}}
+.video{aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden}
+.video iframe,.video #yt{width:100%;height:100%;border:0;display:block}
+.now{background:var(--panel);border-radius:14px;padding:18px 20px;min-height:170px;display:grid;align-content:center;gap:6px;text-align:center}
+.now .ja{font:500 clamp(24px,3.4vw,36px)/1.9 var(--jp)}
+.now .ro{font:500 clamp(15px,1.8vw,19px)/1.4 Inter,sans-serif;color:var(--red)}
+.now .zh{font:400 clamp(16px,1.9vw,20px)/1.5 var(--tc);color:var(--mute)}
+.now .next{font:14px/1.5 var(--jp);color:var(--mute);margin-top:6px;opacity:.8}
+rt{font-size:.48em;color:var(--mute);font-weight:400}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar .lbl{font-size:13px;color:var(--mute);margin-inline:6px 2px}
+.bar .val{font:600 14px Inter;min-width:52px;text-align:center}
+.list{display:grid;gap:2px;padding-bottom:40vh}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.meta select{flex:1 1 260px}
+.meta form{flex:1 1 260px}
+.l{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:10px 12px;border-radius:10px;cursor:pointer;border-left:4px solid transparent}
+.l:hover{background:var(--panel)}
+.l.cur{background:var(--redbg);border-left-color:var(--red)}
+.l .tm{font:12px/2.6 Inter;color:var(--mute)}
+.l .ja{font:500 20px/1.9 var(--jp)}
+.l .ro{font:14px/1.4 Inter,sans-serif;color:var(--red)}
+.l .zh{font:15px/1.5 var(--tc);color:var(--mute)}
+.l.gap .ja{color:var(--mute);font-size:14px}
+body.no-furi rt{visibility:hidden}
+body.no-ro .ro{display:none}
+body.no-zh .zh{display:none}
+body.no-ja .ja{filter:blur(7px)}
+body.no-ja .l:hover .ja,body.no-ja .now:hover .ja{filter:none}
+.empty{color:var(--mute);padding:28px;border:1px dashed var(--line);border-radius:14px;text-align:center;line-height:1.8}
+.hint{font-size:13px;color:var(--mute)}
+kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px}
+@media(hover:none){.hint{display:none}}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>日</b>日文學習播放器</h1>
+  <form id="f"><input id="url" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off"><button class="primary">載入</button></form>
+</header>
+<main>
+  <section class="stage">
+    <div class="video"><div id="yt"></div></div>
+    <div class="now" id="now"><div class="ja">歌で日本語を練習しよう</div><div class="ro">uta de nihongo o renshuu shiyou</div><div class="zh">歌詞會自動抓、自動翻譯</div></div>
+    <div class="bar">
+      <button id="prev" title="上一句 (←)">◀ 上一句</button>
+      <button id="loop" title="單句重複 (R)">⟲ 單句重複</button>
+      <button id="next" title="下一句 (→)">下一句 ▶</button>
+      <span class="lbl">速度</span>
+      <button data-rate="0.5">0.5×</button><button data-rate="0.75">0.75×</button><button data-rate="1" class="on">1×</button>
+    </div>
+    <div class="bar">
+      <span class="lbl">顯示</span>
+      <button id="t-furi" class="on">振假名</button><button id="t-ro" class="on">羅馬拼音</button><button id="t-zh" class="on">中文</button><button id="t-ja" title="模糊日文來練聽力；滑鼠移上去可看">遮日文</button>
+    </div>
+    <div class="bar">
+      <span class="lbl">歌詞時間差</span>
+      <button id="om">−0.5s</button><span class="val" id="ov">0.0s</span><button id="op">+0.5s</button>
+      <button id="sync" title="在下一句開唱的瞬間按 (S)">對齊：下一句「現在」開始</button>
+    </div>
+    <p class="hint"><kbd>空白</kbd> 播放／暫停　<kbd>←</kbd><kbd>→</kbd> 上下句　<kbd>R</kbd> 單句重複　<kbd>S</kbd> 對齊時間　點任一句歌詞可跳過去</p>
+  </section>
+  <section>
+    <div class="meta">
+      <select id="cand" aria-label="歌詞版本"></select>
+      <form id="sf"><input id="sq" placeholder="找不到？輸入歌名 歌手"><button>搜尋歌詞</button></form>
+    </div>
+    <div class="list" id="list"><div class="empty">貼上 YouTube 網址後，這裡會出現<br>日文（含振假名）・羅馬拼音・中文 三行歌詞</div></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script src="kuromoji.js"></script>
+<script src="jp.js"></script>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const store = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let player=null, ready=false, vid=null, lines=[], cur=-1, loop=false, offset=0, pendingVid=null;
+
+const toast = m => {const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2200)};
+const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+function rubyEl(parts, tag='div', cls='ja'){
+  const el=document.createElement(tag); el.className=cls;
+  for(const [base,rt] of parts){
+    if(rt){const r=document.createElement('ruby');r.append(base);const t=document.createElement('rt');t.textContent=rt;r.append(t);el.append(r)}
+    else el.append(base);
+  }
+  return el;
+}
+const div=(cls,txt)=>{const d=document.createElement('div');d.className=cls;d.textContent=txt;return d};
+
+const vidOf = s => { s=s.trim(); const m=s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/); return m?m[1]:(/^[\w-]{11}$/.test(s)?s:null) };
+
+// 日文字典（第一次約 12MB，之後瀏覽器會快取）
+let tokP = null;
+const tokenizer = () => tokP ||= new Promise((res, rej) => kuromoji.builder({dicPath:'dict/'}).build((e,t)=>e?rej(e):res(t)));
+tokenizer().catch(()=>{tokP=null});
+
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('yt',{playerVars:{rel:0,playsinline:1,cc_load_policy:0},events:{
+    onReady:()=>{ready=true;if(pendingVid){player.cueVideoById(pendingVid);pendingVid=null}},
+  }});
+};
+
+function videoInfo(id){
+  // 從播放器拿標題；拿不到就問 noembed
+  return new Promise(res=>{let n=0;const t=setInterval(async()=>{
+    const d=ready&&player.getVideoData?player.getVideoData():null;
+    if(d&&d.video_id===id&&d.title){clearInterval(t);res({title:d.title,author:d.author})}
+    else if(++n>60){clearInterval(t);
+      try{const j=await (await fetch('https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+id))).json();res({title:j.title||'',author:j.author_name||''})}catch{res({title:'',author:''})}}
+  },150)});
+}
+
+async function loadVideo(input){
+  const id=vidOf(input);
+  if(!id){toast('看不懂這個 YouTube 網址');return}
+  vid=id; offset=store.get('off:'+vid,0); showOffset(); lines=[]; cur=-1;
+  location.hash='v-'+vid;
+  if(ready) player.cueVideoById(vid); else pendingVid=vid;
+  $('#list').replaceChildren(div('empty','讀取影片資訊…'));
+  const {title,author}=await videoInfo(id);
+  const hist=store.get('history',[]).filter(h=>h.id!==vid); hist.unshift({id:vid,title}); store.set('history',hist.slice(0,30));
+  const {queries,guess}=JP.guessQueries(title,author);
+  $('#sq').value=guess||title;
+  $('#list').replaceChildren(div('empty',`搜尋「${guess||title}」的歌詞…`));
+  const cands=await JP.searchLyrics(queries);
+  fillCands(cands);
+  if(!cands.length){$('#list').replaceChildren(div('empty',`找不到「${guess||title||id}」的同步歌詞。\n用上面的搜尋框輸入「歌名 歌手」試試。`));return}
+  const saved=store.get('lyr:'+vid,null);
+  let pick=cands.find(c=>c.id===saved);
+  if(!pick){const vd=player&&player.getDuration?player.getDuration():0;pick=(vd&&cands.find(c=>Math.abs(c.duration-vd)<25))||cands[0]}
+  $('#cand').value=pick.id; loadLyrics(pick.id);
+}
+
+function fillCands(cs){
+  const s=$('#cand'); s.replaceChildren();
+  for(const c of cs){const o=document.createElement('option');o.value=c.id;o.textContent=`${c.track} — ${c.artist}${c.album?'（'+c.album+'）':''} · ${fmt(c.duration||0)}`;s.append(o)}
+  if(!cs.length){const o=document.createElement('option');o.textContent='（沒有找到歌詞）';s.append(o)}
+}
+
+async function loadLyrics(id){
+  const forVid=vid;
+  $('#list').replaceChildren(div('empty','下載歌詞…'));
+  try{
+    const d=await (await fetch('https://lrclib.net/api/get/'+id)).json();
+    const raw=JP.parseLrc(d.syncedLyrics);
+    if(!raw.length)throw new Error('這個版本沒有時間軸歌詞');
+    $('#list').replaceChildren(div('empty','載入日文字典、翻譯中…（第一次約需 10–30 秒）'));
+    const tk='tr:'+id, tr=store.get(tk,{});
+    const missing=raw.map(l=>l.ja).filter(t=>t&&!tr[t]);
+    const [tok,newTr]=await Promise.all([tokenizer(),missing.length?JP.translate(missing):{}]);
+    for(const k in newTr)if(newTr[k])tr[k]=newTr[k];
+    store.set(tk,tr);
+    if(vid!==forVid)return;
+    lines=raw.map(l=>{const a=l.ja?JP.analyze(tok,l.ja):{ruby:[],romaji:''};return {...l,ruby:a.ruby,romaji:a.romaji,zh:tr[l.ja]||''}});
+    cur=-1; if(vid) store.set('lyr:'+vid,id);
+    renderList();
+    if(lines.some(l=>l.ja&&!l.zh)) toast('有些句子沒翻到中文，重新整理可再試一次');
+  }catch(e){$('#list').replaceChildren(div('empty','歌詞載入失敗：'+(e.message||e)))}
+}
+
+function renderList(){
+  const list=$('#list'); list.replaceChildren();
+  lines.forEach((l,i)=>{
+    const row=document.createElement('div'); row.className='l'+(l.ja?'':' gap'); row.dataset.i=i; row.tabIndex=0;
+    const body=document.createElement('div');
+    if(l.ja){body.append(rubyEl(l.ruby),div('ro',l.romaji),div('zh',l.zh))}
+    else body.append(div('ja','♪ 間奏'));
+    row.append(div('tm',fmt(l.t)),body);
+    list.append(row);
+  });
+}
+
+function showNow(){
+  const n=$('#now'); n.replaceChildren();
+  const l=lines[cur];
+  if(!l){n.append(div('ja','♪'));return}
+  if(l.ja) n.append(rubyEl(l.ruby),div('ro',l.romaji),div('zh',l.zh)); else n.append(div('ja','♪ 間奏'));
+  const nx=lines.slice(cur+1).find(x=>x.ja); if(nx) n.append(div('next','下一句　'+nx.ja));
+}
+
+const lineStart=i=>lines[i].t+offset;
+const lineEnd=i=>i+1<lines.length?lines[i+1].t+offset:Infinity;
+function seekLine(i){if(!lines.length||!ready)return;i=Math.max(0,Math.min(lines.length-1,i));player.seekTo(Math.max(0,lineStart(i)-0.15),true);if(player.getPlayerState()!==1)player.playVideo();setCur(i)}
+function setCur(i){
+  if(i===cur)return; cur=i;
+  document.querySelectorAll('.l.cur').forEach(e=>e.classList.remove('cur'));
+  const row=document.querySelector(`.l[data-i="${i}"]`);
+  if(row){row.classList.add('cur');row.scrollIntoView({block:'center',behavior:'smooth'})}
+  showNow();
+}
+setInterval(()=>{
+  if(!ready||!lines.length||!player.getCurrentTime)return;
+  const t=player.getCurrentTime();
+  if(loop&&cur>=0&&t>=lineEnd(cur)-0.05){player.seekTo(lineStart(cur),true);return}
+  let i=-1; for(let k=0;k<lines.length;k++){if(lines[k].t+offset<=t+0.05)i=k;else break}
+  if(i!==cur)setCur(i);
+},80);
+
+function showOffset(){$('#ov').textContent=(offset>0?'+':'')+offset.toFixed(1)+'s'}
+function setOffset(v){offset=Math.round(v*10)/10;showOffset();if(vid)store.set('off:'+vid,offset);cur=-2}
+
+// ---- events
+$('#f').addEventListener('submit',e=>{e.preventDefault();const v=$('#url').value.trim();if(v)loadVideo(v)});
+$('#sf').addEventListener('submit',async e=>{e.preventDefault();const q=$('#sq').value.trim();if(!q)return;
+  const c=await JP.searchLyrics([{q}]);fillCands(c);if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
+$('#cand').addEventListener('change',e=>{if(+e.target.value)loadLyrics(e.target.value)});
+$('#list').addEventListener('click',e=>{const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)});
+$('#list').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)}});
+$('#prev').onclick=()=>seekLine(cur-1);
+$('#next').onclick=()=>seekLine(cur+1);
+const toggleLoop=()=>{loop=!loop;$('#loop').classList.toggle('on',loop);toast(loop?'單句重複：開':'單句重複：關')};
+$('#loop').onclick=toggleLoop;
+document.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{if(!ready)return;player.setPlaybackRate(+b.dataset.rate);document.querySelectorAll('[data-rate]').forEach(x=>x.classList.toggle('on',x===b))});
+$('#om').onclick=()=>setOffset(offset-0.5);
+$('#op').onclick=()=>setOffset(offset+0.5);
+const sync=()=>{if(!ready||!lines.length)return;const t=player.getCurrentTime();const n=lines.findIndex((l,k)=>k>cur&&l.ja);if(n<0)return;setOffset(t-lines[n].t);toast('已對齊，時間差 '+$('#ov').textContent)};
+$('#sync').onclick=sync;
+const views={furi:'no-furi',ro:'no-ro',zh:'no-zh',ja:'no-ja'};
+const view=store.get('view',{furi:1,ro:1,zh:1,ja:0});
+for(const k in views){
+  const b=$('#t-'+k);
+  const apply=()=>{const on=k==='ja'?view[k]:view[k];document.body.classList.toggle(views[k],k==='ja'?!!on:!on);b.classList.toggle('on',!!on)};
+  apply(); b.onclick=()=>{view[k]=view[k]?0:1;store.set('view',view);apply()};
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key===' '){e.preventDefault();if(ready)(player.getPlayerState()===1?player.pauseVideo():player.playVideo())}
+  else if(e.key==='ArrowLeft'){e.preventDefault();seekLine(cur-1)}
+  else if(e.key==='ArrowRight'){e.preventDefault();seekLine(cur+1)}
+  else if(e.key==='r'||e.key==='R')toggleLoop();
+  else if(e.key==='s'||e.key==='S')sync();
+});
+
+// 開啟時：網址 #v-影片ID 或上次看的影片
+const m=location.hash.match(/^#v-([\w-]{11})$/);
+const last=store.get('history',[])[0];
+const start=m?m[1]:(last&&last.id);
+if(start){$('#url').value='https://youtu.be/'+start;loadVideo(start)}
+else $('#url').value='https://youtu.be/Gu1R9xNW7jM';
+}
+</script>
+</body>
+</html>
