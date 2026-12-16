@@ -25,6 +25,11 @@ header h1 b{background:var(--red);color:#fff;border-radius:6px;padding:4px 7px;f
 form{display:flex;gap:8px;flex:1 1 420px}
 input,select{min-height:44px;font-size:16px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 12px}
 form input{flex:1}
+.clr{position:relative;flex:1;display:flex}
+.clr input{flex:1;padding-right:46px}
+.clr .x{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;min-height:40px;padding:0;border:0;background:none;font-size:24px;line-height:1;color:var(--mute)}
+.clr .x:hover{color:var(--ink)}
+.clr input:placeholder-shown+.x{display:none}
 button{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:0 14px;cursor:pointer;white-space:nowrap}
 button:hover{border-color:var(--mute)}
 button.on,button.primary{background:var(--red);border-color:var(--red);color:#fff}
@@ -86,7 +91,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
 <body data-lang="ja">
 <header>
   <h1><b>日韓英</b>歌詞學語言</h1>
-  <form id="f"><input id="url" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off"><button class="primary">載入</button></form>
+  <form id="f"><span class="clr"><input id="url" placeholder="貼上 YouTube 網址，例如 https://youtu.be/…" autocomplete="off"><button type="button" class="x" aria-label="清除網址">×</button></span><button class="primary">載入</button></form>
 </header>
 <main>
   <section class="stage">
@@ -114,7 +119,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
   <section>
     <div class="meta">
       <select id="cand" aria-label="歌詞版本"></select>
-      <form id="sf"><input id="sq" placeholder="找不到？輸入歌名 歌手"><button>搜尋歌詞</button></form>
+      <form id="sf"><span class="clr"><input id="sq" placeholder="找不到？輸入歌名 歌手"><button type="button" class="x" aria-label="清除搜尋">×</button></span><button>搜尋歌詞</button></form>
     </div>
     <div class="warn" id="warn" hidden></div>
     <div class="list" id="list"><div class="empty">貼上 YouTube 網址後，這裡會出現<br>原文・羅馬拼音・中文 同步歌詞<br>支援日文（含振假名）、韓文、英文歌</div></div>
@@ -338,6 +343,7 @@ function checkLength(){
 }
 
 // ---- events
+document.querySelectorAll('.clr .x').forEach(x=>x.onclick=()=>{const i=x.previousElementSibling;i.value='';i.focus()});
 $('#f').addEventListener('submit',e=>{e.preventDefault();const v=$('#url').value.trim();if(v)loadVideo(v)});
 $('#sf').addEventListener('submit',async e=>{e.preventDefault();const q=$('#sq').value.trim();if(!q)return;
   const c=await JP.searchLyrics([{q}]);fillCands(c);candList=c;autoPick=false;if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
