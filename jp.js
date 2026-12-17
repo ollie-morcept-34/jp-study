@@ -155,10 +155,17 @@
       for (const r of res) {
         if (!r.syncedLyrics || seen.has(r.id)) continue;
         seen.add(r.id);
-        out.push({ id: r.id, track: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration });
+        // 原文比例：有幾句含日文/韓文字（只有拼音或翻譯的版本會很低）
+        const ls = parseLrc(r.syncedLyrics).map(l => l.ja).filter(Boolean);
+        const native = ls.length ? ls.filter(t => KANA.test(t) || KANJI.test(t) || HANGUL.test(t)).length / ls.length : 0;
+        out.push({ id: r.id, track: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration, native });
       }
       if (out.length >= 3) break;
     }
+    // 有原文的版本排前面
+    const best = Math.max(0, ...out.map(c => c.native));
+    out.forEach(c => c.translit = best > 0.3 && c.native < best * 0.5);
+    out.sort((a, b) => a.translit - b.translit);
     return out.slice(0, 15);
   }
 
@@ -166,7 +173,8 @@
     const lines = [];
     for (const raw of (lrc || '').split(/\r?\n/)) {
       const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
-      const text = raw.replace(/\[[^\]]*\]/g, '').trim();
+      // 有些版本把翻譯接在 ^ 或 ｜ 後面，只留原文
+      const text = raw.replace(/\[[^\]]*\]/g, '').split(/\^|｜/)[0].trim();
       for (const s of stamps) lines.push({ t: +s[1] * 60 + +s[2], ja: text });
     }
     return lines.sort((a, b) => a.t - b.t);

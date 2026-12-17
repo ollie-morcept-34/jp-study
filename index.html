@@ -127,7 +127,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
 </main>
 <div class="toast" id="toast"></div>
 <script src="kuromoji.js"></script>
-<script src="jp.js?v=7"></script>
+<script src="jp.js?v=8"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
@@ -198,7 +198,8 @@ async function loadVideo(input){
   autoPick=!pick; candList=cands; durChecked=false;
   if(!pick){
     const vd=await videoDuration(3000);
-    pick=vd?closest(cands,vd):commonest(cands);
+    const good=cands.filter(c=>!c.translit);const pool=good.length?good:cands;
+    pick=vd?closest(pool,vd):commonest(pool);
     durChecked=!!vd;
   }
   $('#cand').value=pick.id; loadLyrics(pick.id);
@@ -211,7 +212,7 @@ function commonest(cs){const n={};cs.forEach(c=>{const k=Math.round(c.duration||
 function videoDuration(ms){return new Promise(res=>{const t0=Date.now();const t=setInterval(()=>{const v=ready&&player.getDuration?player.getDuration():0;if(v||Date.now()-t0>ms){clearInterval(t);res(v||0)}},150)})}
 function fillCands(cs){
   const s=$('#cand'); s.replaceChildren();
-  for(const c of cs){const o=document.createElement('option');o.value=c.id;o.textContent=`${c.track} — ${c.artist}${c.album?'（'+c.album+'）':''} · ${fmt(c.duration||0)}`;s.append(o)}
+  for(const c of cs){const o=document.createElement('option');o.value=c.id;o.textContent=`${c.translit?'【拼音/翻譯版】':''}${c.track} — ${c.artist}${c.album&&c.album!=='null'?'（'+c.album+'）':''} · ${fmt(c.duration||0)}`;s.append(o)}
   if(!cs.length){const o=document.createElement('option');o.textContent='（沒有找到歌詞）';s.append(o)}
 }
 
@@ -315,7 +316,7 @@ function setCur(i){
 setInterval(()=>{
   if(!ready||!lines.length||!player.getCurrentTime)return;
   if(autoPick&&!durChecked&&player.getDuration&&player.getDuration()>0){
-    durChecked=true;const vd=player.getDuration(),best=closest(candList,vd),c=candList.find(x=>x.id===chosen);
+    durChecked=true;const vd=player.getDuration(),best=closest(candList.filter(c=>!c.translit).length?candList.filter(c=>!c.translit):candList,vd),c=candList.find(x=>x.id===chosen);
     if(c&&best.id!==c.id&&Math.abs(c.duration-vd)>10&&Math.abs(best.duration-vd)<Math.abs(c.duration-vd)-5){$('#cand').value=best.id;loadLyrics(best.id);toast('換成長度符合影片的歌詞版本');return}
   }
   const t=player.getCurrentTime();
