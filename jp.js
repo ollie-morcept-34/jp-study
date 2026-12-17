@@ -136,18 +136,41 @@
     const clean = x => x.replace(NOISE, ' ').replace(/\s+/g, ' ').replace(/^[\s\-/|]+|[\s\-/|]+$/g, '');
     artist = clean(artist); track = clean(track);
     author = (author || '').replace(/\s*-\s*Topic$|official|channel|vevo/gi, '').trim();
+    const who = artist || author;
     const qs = [];
-    if (track) {
-      if (artist) qs.push({ track_name: track, artist_name: artist });
-      if (author && author !== artist) qs.push({ track_name: track, artist_name: author });
-      qs.push({ q: `${artist || author} ${track}`.trim() });
-      qs.push({ track_name: track });
+    for (const v of nameVariants(track)) {
+      if (artist) qs.push({ track_name: v, artist_name: artist });
+      if (author && author !== artist) qs.push({ track_name: v, artist_name: author });
+      if (who) qs.push({ q: `${who} ${v}` });
     }
+    for (const v of nameVariants(track)) qs.push({ track_name: v });
     qs.push({ q: clean(t) });
-    return { queries: qs, guess: `${artist || author} ${track}`.trim() };
+    return { queries: qs, guess: `${who} ${track}`.trim(), artist: who };
   }
 
-  async function searchLyrics(queries) {
+  // 「긴 소원 (Birthday Wish)」→ 整串、去括號「긴 소원」、括號內「Birthday Wish」；也拆 / 分隔的雙語歌名
+  const SKIP = /^(feat|ft|prod|with|from|ver|version|remix|inst|op|ed|tv|sped|slowed|acoustic|live)\b/i;
+  function nameVariants(name) {
+    const out = [];
+    const add = x => { x = (x || '').replace(/\s+/g, ' ').trim(); if (x && !out.includes(x)) out.push(x); };
+    add(name);
+    const bare = name.replace(/[\[【(（].*?[\]】)）]/g, ' ');
+    add(bare);
+    for (const m of name.matchAll(/[\[【(（](.+?)[\]】)）]/g)) if (!SKIP.test(m[1].trim())) add(m[1]);
+    for (const part of bare.split(/\s[/|]\s|／/)) add(part);
+    return out;
+  }
+
+  // 手動搜尋：「NMIXX 긴 소원 (Birthday Wish)」也拆成幾種寫法
+  function manualQueries(text) {
+    const vs = nameVariants(text), qs = vs.map(q => ({ q }));
+    const first = text.trim().split(/\s+/)[0];
+    for (const m of text.matchAll(/[\[【(（](.+?)[\]】)）]/g)) if (!SKIP.test(m[1].trim())) qs.push({ q: `${first} ${m[1].trim()}` });
+    return qs;
+  }
+
+  const norm = x => (x || '').toLowerCase().replace(/[\[【(（].*?[\]】)）]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  async function searchLyrics(queries, artist) {
     const seen = new Set(), out = [];
     for (const q of queries) {
       let res = [];
@@ -165,7 +188,10 @@
     // 有原文的版本排前面
     const best = Math.max(0, ...out.map(c => c.native));
     out.forEach(c => c.translit = best > 0.3 && c.native < best * 0.5);
-    out.sort((a, b) => a.translit - b.translit);
+    // 歌手相符的排前面（只搜歌名時常混進別人的同名歌）
+    const A = norm(artist);
+    out.forEach(c => { const n = norm(c.artist); c.match = A && n && (n.includes(A) || A.includes(n)) ? 0 : 1; });
+    out.sort((a, b) => (a.translit - b.translit) || (A ? a.match - b.match : 0));
     return out.slice(0, 15);
   }
 
@@ -236,6 +262,6 @@
     return out;
   }
 
-  const api = { koRomanize, langOf, songLang, kata2hira, romaji, splitRuby, analyze, guessQueries, searchLyrics, parseLrc, translate };
+  const api = { manualQueries, nameVariants, koRomanize, langOf, songLang, kata2hira, romaji, splitRuby, analyze, guessQueries, searchLyrics, parseLrc, translate };
   if (typeof module !== 'undefined') module.exports = api; else root.JP = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -127,7 +127,7 @@ kbd{font:12px Inter;border:1px solid var(--line);border-bottom-width:2px;border-
 </main>
 <div class="toast" id="toast"></div>
 <script src="kuromoji.js"></script>
-<script src="jp.js?v=8"></script>
+<script src="jp.js?v=9"></script>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 {
@@ -187,10 +187,10 @@ async function loadVideo(input){
   $('#list').replaceChildren(div('empty','讀取影片資訊…'));
   const {title,author}=await videoInfo(id);
   const hist=store.get('history',[]).filter(h=>h.id!==vid); hist.unshift({id:vid,title}); store.set('history',hist.slice(0,30));
-  const {queries,guess}=JP.guessQueries(title,author);
+  const {queries,guess,artist}=JP.guessQueries(title,author);
   $('#sq').value=guess||title;
   $('#list').replaceChildren(div('empty',`搜尋「${guess||title}」的歌詞…`));
-  const cands=await JP.searchLyrics(queries);
+  const cands=await JP.searchLyrics(queries,artist);
   fillCands(cands);
   if(!cands.length){$('#list').replaceChildren(div('empty',`找不到「${guess||title||id}」的同步歌詞。\n用上面的搜尋框輸入「歌名 歌手」試試。`));return}
   const saved=store.get('lyr:'+vid,null);
@@ -347,7 +347,7 @@ function checkLength(){
 document.querySelectorAll('.clr .x').forEach(x=>x.onclick=()=>{const i=x.previousElementSibling;i.value='';i.focus()});
 $('#f').addEventListener('submit',e=>{e.preventDefault();const v=$('#url').value.trim();if(v)loadVideo(v)});
 $('#sf').addEventListener('submit',async e=>{e.preventDefault();const q=$('#sq').value.trim();if(!q)return;
-  const c=await JP.searchLyrics([{q}]);fillCands(c);candList=c;autoPick=false;if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
+  const c=await JP.searchLyrics(JP.manualQueries(q),q.split(/\s+/)[0]);fillCands(c);candList=c;autoPick=false;if(c[0])loadLyrics(c[0].id);else toast('沒找到，換個關鍵字試試')});
 $('#cand').addEventListener('change',e=>{if(+e.target.value){autoPick=false;loadLyrics(e.target.value)}});
 $('#list').addEventListener('click',e=>{const r=e.target.closest('.l');if(!r)return;if(aligning)anchorAt(+r.dataset.i);else seekLine(+r.dataset.i)});
 $('#list').addEventListener('keydown',e=>{if(e.key==='Enter'){const r=e.target.closest('.l');if(r)seekLine(+r.dataset.i)}});
